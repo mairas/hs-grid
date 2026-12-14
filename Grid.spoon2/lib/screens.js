@@ -1,6 +1,6 @@
 // @ts-check
-// Which grid and insets apply to a screen, from the ordered `screens` rules. Pure, with no hs.*
-// calls, so it runs under node --test.
+// Which grid and insets apply to a screen, from the ordered `screens` rules, and which screen
+// lies next to it. Pure, with no hs.* calls, so it runs under node --test.
 
 /** @typedef {import("./geometry.js").Grid} Grid */
 /** @typedef {import("./geometry.js").Insets} Insets */
@@ -47,4 +47,19 @@ function resolveLayout(rules, defaultGrid, info, screen) {
     return { grid: rule?.grid ?? defaultGrid, insets: rule?.insets }
 }
 
-module.exports = { resolveLayout }
+/**
+ * The screen next to a screen in a direction.
+ * @param {HSScreen} screen
+ * @param {import("./geometry.js").Direction} direction
+ * @returns {HSScreen | null}
+ */
+function neighbour(screen, direction) {
+    switch (direction) {
+        case "left": return screen.toWest()
+        case "right": return screen.toEast()
+        case "up": return screen.toNorth()
+        case "down": return screen.toSouth()
+    }
+}
+
+module.exports = { resolveLayout, neighbour }

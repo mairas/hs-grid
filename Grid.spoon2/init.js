@@ -34,7 +34,7 @@
 const {
     clampCell, cellToFrame, frameToCell, pushCell, cellOnNeighbour, resizeCell, insetRect,
 } = require("./lib/geometry.js")
-const { resolveLayout } = require("./lib/screens.js")
+const { resolveLayout, neighbour } = require("./lib/screens.js")
 
 /** @typedef {import("./lib/geometry.js").Cell} Cell */
 /** @typedef {import("./lib/geometry.js").Grid} GridSize */
@@ -214,17 +214,4 @@ function _layoutFor(screen) {
     const info = { name: screen.name, uuid: screen.uuid, w, h }
     const { grid, insets } = resolveLayout(Grid.screens, Grid.grid, info, screen)
     return { grid, frame: insetRect(screen.frame, insets) }
-}
-
-/**
- * @param {HSScreen} screen
- * @param {Direction} direction
- */
-function neighbour(screen, direction) {
-    switch (direction) {
-        case "left": return screen.toWest()
-        case "right": return screen.toEast()
-        case "up": return screen.toNorth()
-        case "down": return screen.toSouth()
-    }
 }
