@@ -1,0 +1,4 @@
+node_modules/
+hammerspoon.d.ts
+*.log
+.DS_Store

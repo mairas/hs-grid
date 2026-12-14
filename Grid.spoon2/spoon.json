@@ -1,0 +1,8 @@
+{
+  "name": "Grid",
+  "version": "0.1.0",
+  "author": "Matti Airas",
+  "description": "Places windows on a grid, with an overlay that places the focused window by typing two cell letters",
+  "homepage": "https://github.com/mairas/hs-grid",
+  "license": "MIT"
+}
