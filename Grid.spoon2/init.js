@@ -10,6 +10,12 @@
  * The methods act on the focused window unless they're given one. The `bindings` let you put
  * the common moves on hotkeys; there are no default hotkeys.
  *
+ * `show()` opens an overlay on the focused window's screen with a hint key in each cell: press
+ * two hints to place the window on the cells between them. Arrows extend the selection after the
+ * first hint, or move the window to the next screen before it; Return places the selection,
+ * Delete clears it, Space maximizes the window or restores it, Tab and shift-Tab move on to the
+ * next or previous window, and Escape closes the overlay. Switching to another app closes it too.
+ *
  * @example
  * hs.spoons.use("Grid", {
  *     config: {
@@ -21,6 +27,7 @@
  *         ],
  *     },
  *     hotkeys: {
+ *         show: [["cmd", "alt", "ctrl"], "g"],
  *         snap: [["cmd", "alt", "ctrl"], "s"],
  *         pushLeft: [["cmd", "alt", "ctrl"], "left"],
  *         pushRight: [["cmd", "alt", "ctrl"], "right"],
@@ -29,12 +36,15 @@
  *
  * // or, from code:
  * hs.spoons.Grid.set({ x: 0, y: 0, w: 3, h: 4 })
+ * const placed = await hs.spoons.Grid.show({ cycle: true })
  */
 
 const {
     clampCell, cellToFrame, frameToCell, pushCell, cellOnNeighbour, resizeCell, insetRect,
 } = require("./lib/geometry.js")
 const { resolveLayout, neighbour } = require("./lib/screens.js")
+const { DEFAULT_HINTS } = require("./lib/hints.js")
+const { DEFAULT_STYLE, openOverlay } = require("./lib/overlay.js")
 
 /** @typedef {import("./lib/geometry.js").Cell} Cell */
 /** @typedef {import("./lib/geometry.js").Grid} GridSize */
@@ -42,6 +52,15 @@ const { resolveLayout, neighbour } = require("./lib/screens.js")
 /** @typedef {import("./lib/geometry.js").Direction} Direction */
 /** @typedef {import("./lib/geometry.js").Resize} Resize */
 /** @typedef {import("./lib/screens.js").ScreenRule<HSScreen>} ScreenRule */
+/** @typedef {import("./lib/overlay.js").Style} Style */
+/** @typedef {import("./lib/overlay.js").Placement} Placement */
+/** @typedef {import("./lib/overlay.js").Session} Session */
+
+/**
+ * The overlay, if `show()` has opened one.
+ * @type {Session | null}
+ */
+let overlay = null
 
 const Grid = module.exports = {
     /**
@@ -65,7 +84,24 @@ const Grid = module.exports = {
      */
     screens: [],
 
+    /**
+     * The overlay's hint keys, as hs.hotkey key names, in rows from the top. A grid row is labelled
+     * from one of these rows, or from a row's shifted copy when the grid has more rows than this.
+     * Read at each `show()`, which binds the keys the screens' grids use.
+     * @type {string[][]}
+     */
+    hints: DEFAULT_HINTS,
+
+    /**
+     * Colours, sizes and whether to show the key help on the overlay. Keys left out keep the
+     * defaults, which are Hammerspoon 1's. Read at each `show()`.
+     * @type {Partial<Style>}
+     */
+    style: { ...DEFAULT_STYLE },
+
     bindings: {
+        /** Opens the overlay on the focused window. */
+        show: { pressed: () => { showLogged() }, message: "Show window grid" },
         /** Snaps the focused window to the nearest cells. */
         snap: { pressed: () => snap(), message: "Snap window to grid" },
         /** Places the focused window on the whole grid. */
@@ -88,7 +124,51 @@ const Grid = module.exports = {
         shorter: { pressed: () => resize("shorter"), message: "Make window shorter" },
     },
 
-    get, set, snap, push, resize, maximize, cellFrame, _layoutFor,
+    get, set, snap, push, resize, maximize, cellFrame, show, hide, toggle, _layoutFor,
+}
+
+/**
+ * Opens the overlay on the focused window. While it is open, calling `show()` again returns the
+ * same Promise and ignores its options.
+ * @param {{cycle?: boolean}} [options] `cycle`: placing a window moves on to the next window
+ *   instead of closing the overlay, as Tab does
+ * @returns {Promise<Placement | null>} Resolves when the overlay closes, with the window and
+ *   cells it last placed, or `null` if it placed none. It closes on Escape, `hide()`, a display or
+ *   Space change, another app becoming active, or a key pressed while another window has focus,
+ *   which then does nothing else. Resolves `null` straight away when there's no focused standard
+ *   window, or it's fullscreen. Rejects, and never throws, when `hints` is invalid, one of the
+ *   overlay's control keys can't be bound as a hotkey, none of the hint keys can, or opening it
+ *   fails otherwise, say because a `screens` rule's `match` function throws. A hint key that can't
+ *   be bound, say because another app holds it, is logged and its cell left unlabelled.
+ */
+function show(options) {
+    if (overlay?.isOpen()) return overlay.promise
+    overlay = openOverlay(Grid, options)
+    return overlay.promise
+}
+
+/** Shows the overlay from a hotkey, where a rejection has nobody to catch it. */
+function showLogged() {
+    show().catch(error => console.error(`[Grid] ${error instanceof Error ? error.message : String(error)}`))
+}
+
+/**
+ * Closes the overlay, resolving the Promise `show()` returned. Does nothing when it's closed.
+ */
+function hide() {
+    overlay?.close()
+}
+
+/**
+ * Opens the overlay, or closes it if it's open.
+ * @param {{cycle?: boolean}} [options] As for `show()`, when it opens the overlay
+ * @returns {Promise<Placement | null>} The Promise `show()` returns for this overlay
+ */
+function toggle(options) {
+    if (!overlay?.isOpen()) return show(options)
+    const open = overlay.promise
+    hide()
+    return open
 }
 
 /**

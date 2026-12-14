@@ -331,9 +331,9 @@ test("bindings.snap: snaps the focused window", () => {
     assert.deepEqual(win.assigned, [expected({ x: 1, y: 1, w: 1, h: 1 }, screen)])
 })
 
-test("bindings: has exactly the placement actions", () => {
+test("bindings: has exactly the placement actions and the overlay", () => {
     assert.deepEqual(Object.keys(Grid.bindings).sort(), [
         "maximize", "pushDown", "pushLeft", "pushRight", "pushUp",
-        "shorter", "snap", "taller", "thinner", "wider",
+        "shorter", "show", "snap", "taller", "thinner", "wider",
     ])
 })
