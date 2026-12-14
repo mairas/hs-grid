@@ -101,7 +101,7 @@ class StubWindow {
     }
 
     focus() {
-        stub.focused = this
+        if (stub.focusLands) stub.focused = this
         stub.focusLog.push(this)
         return true
     }
@@ -191,6 +191,8 @@ const stub = {
     ordered: [],
     /** @type {StubWindow[]} */
     focusLog: [],
+    // Whether focus() moves focus at once; macOS may take a while.
+    focusLands: true,
     /** @type {StubHotkey[]} */
     hotkeys: [],
     /** @type {(key: string, mods: string[]) => boolean} */
@@ -425,6 +427,7 @@ beforeEach(() => {
     stub.screens = [screen]
     stub.ordered = []
     stub.focusLog = []
+    stub.focusLands = true
     stub.hotkeys = []
     stub.refuseCreate = () => false
     stub.refuseEnable = () => false
@@ -918,4 +921,256 @@ test("bindings.show opens the overlay on the focused window", () => {
     assert.ok(Grid.bindings.show.message)
     Grid.bindings.show.pressed()
     assert.equal(liveCanvases().length, 1)
+})
+
+test("an arrow with no selection moves the window to the next screen, onto its grid", async () => {
+    const wide = { cols: 6, rows: 2 }
+    const east = addEast(wide)
+    win = windowAt({ x: 0, y: 2, w: 1, h: 1 })
+    stub.focused = win
+    const shown = Grid.show()
+    const before = canvas()
+    press("right")
+    assert.deepEqual(win.assigned, [frameOf({ x: 0, y: 1, w: 1, h: 1 }, east, wide)])
+    assert.ok(before.destroyed)
+    assert.deepEqual(canvas().frame, plain(east.frame))
+    // "y" and "h" label cells only on the six-column grid.
+    press("y")
+    press("h")
+    const placed = await shown
+    assert.equal(placed?.window, win)
+    assert.deepEqual(placed?.cell, { x: 5, y: 0, w: 1, h: 2 })
+    assert.deepEqual(win.assigned.at(-1), frameOf({ x: 5, y: 0, w: 1, h: 2 }, east, wide))
+})
+
+test("an arrow with no screen in that direction moves nothing", async () => {
+    const shown = Grid.show()
+    press("left")
+    press("up")
+    assert.deepEqual(win.assigned, [])
+    assert.equal(liveCanvases().length, 1)
+    press("escape")
+    assert.equal(await shown, null)
+})
+
+test("a screen move is the placement Escape resolves with", async () => {
+    addEast()
+    const shown = Grid.show()
+    press("right")
+    press("escape")
+    assert.deepEqual((await shown)?.cell, { x: 1, y: 1, w: 1, h: 1 })
+})
+
+test("a key pressed after the window closed resolves with the last placement", async () => {
+    addEast()
+    const shown = Grid.show()
+    press("right")
+    win.closed = true
+    press("q")
+    assert.deepEqual((await shown)?.cell, { x: 1, y: 1, w: 1, h: 1 })
+    assert.deepEqual(liveHotkeys(), [])
+})
+
+test("Space on a maximized window restores the frame it had at show and stays open", async () => {
+    const east = addEast()
+    win = windowAt({ x: 0, y: 0, w: 3, h: 3 })
+    stub.focused = win
+    const atShow = plain(/** @type {StubRect} */ (win.frame))
+    const shown = Grid.show()
+    press("right")
+    assert.deepEqual(win.assigned, [frameOf({ x: 0, y: 0, w: 3, h: 3 }, east)])
+    press("space")
+    assert.deepEqual(win.assigned.at(-1), atShow)
+    assert.deepEqual(canvas().frame, plain(screen.frame))
+    assert.ok(!(await isSettled(shown)))
+})
+
+/** Three windows, front to back, with the first focused. */
+function threeWindows() {
+    stub.ordered = []
+    const a = windowAt({ x: 0, y: 0, w: 1, h: 1 })
+    const b = windowAt({ x: 1, y: 0, w: 1, h: 1 })
+    const c = windowAt({ x: 2, y: 0, w: 1, h: 1 })
+    stub.focused = a
+    return [a, b, c]
+}
+
+/** The target highlight: the rectangle outlined in a highlight colour. */
+function highlight() {
+    return canvas().elements.find(e => e.strokeColor === DEFAULT_STYLE.highlightStrokeColor
+        || e.strokeColor === DEFAULT_STYLE.cyclingHighlightStrokeColor)
+}
+
+test("Tab visits each window once, in order, and highlights it in the cycling colours", async () => {
+    const [a, b, c] = threeWindows()
+    const shown = Grid.show()
+    press("tab")
+    press("tab")
+    assert.deepEqual(stub.focusLog, [b, c])
+    const f = /** @type {StubRect} */ (c.frame)
+    assert.deepEqual(highlight()?.frame, { x: f.x - screen.frame.x, y: f.y - screen.frame.y, w: f.w, h: f.h })
+    assert.equal(highlight()?.strokeColor, DEFAULT_STYLE.cyclingHighlightStrokeColor)
+    press("tab")
+    assert.deepEqual(stub.focusLog, [b, c, a])
+    press("escape")
+    assert.equal(await shown, null)
+})
+
+test("shift-Tab goes to the previous window", () => {
+    const [, , c] = threeWindows()
+    Grid.show()
+    press("tab", ["shift"])
+    assert.deepEqual(stub.focusLog, [c])
+})
+
+test("Tab skips a window that closed since the first Tab", () => {
+    const [a, b, c] = threeWindows()
+    Grid.show()
+    press("tab")
+    c.closed = true
+    press("tab")
+    assert.deepEqual(stub.focusLog, [b, a])
+})
+
+test("Tab skips fullscreen and non-standard windows", () => {
+    const [a, b, c] = threeWindows()
+    b.isFullscreen = true
+    c.isStandard = false
+    const d = windowAt({ x: 0, y: 1, w: 1, h: 1 })
+    Grid.show()
+    press("tab")
+    press("tab")
+    assert.deepEqual(stub.focusLog, [d, a])
+})
+
+test("with one window, Tab keeps it as the target", () => {
+    stub.ordered = [win]
+    Grid.show()
+    press("tab")
+    assert.deepEqual(stub.focusLog, [win])
+    assert.equal(liveCanvases().length, 1)
+})
+
+test("Tab to a window of another application keeps the overlay open when that application activates", async () => {
+    const [a] = threeWindows()
+    const other = windowAt({ x: 2, y: 2, w: 1, h: 1 })
+    other.pid = APP_PID + 1
+    stub.ordered = [a, other]
+    const shown = Grid.show()
+    press("tab")
+    activate(APP_PID + 1)
+    assert.ok(!(await isSettled(shown)))
+    press("q")
+    press("q")
+    assert.deepEqual(other.assigned, [frameOf({ x: 0, y: 0, w: 1, h: 1 }, screen)])
+})
+
+test("keys pressed after Tab, before macOS has moved the focus, act on the new target", () => {
+    const [a, b] = threeWindows()
+    stub.focusLands = false
+    Grid.show()
+    press("tab")
+    assert.equal(stub.focused, a)
+    press("q")
+    press("q")
+    assert.deepEqual(b.assigned, [frameOf({ x: 0, y: 0, w: 1, h: 1 }, screen)])
+})
+
+test("once Tab's focus has landed, a key pressed with another window focused closes the overlay", () => {
+    const [, b, c] = threeWindows()
+    stub.focusLands = false
+    Grid.show()
+    press("tab")
+    stub.focused = b
+    press("q")
+    stub.focused = c
+    press("w")
+    assert.deepEqual(liveHotkeys(), [])
+    assert.deepEqual(b.assigned, [])
+})
+
+test("after Tab, a key pressed with neither the target nor the window Tab left focused closes the overlay", async () => {
+    const [, b, c] = threeWindows()
+    const shown = Grid.show()
+    press("tab")
+    stub.focused = c
+    press("q")
+    assert.deepEqual(b.assigned, [])
+    assert.deepEqual(liveHotkeys(), [])
+    assert.equal(await shown, null)
+})
+
+test("cycling: after a placement moves on, a key pressed with a third window focused closes the overlay", async () => {
+    const [a, b, c] = threeWindows()
+    const shown = Grid.show({ cycle: true })
+    press("q")
+    press("q")
+    assert.deepEqual(stub.focusLog, [b])
+    stub.focused = c
+    press("s")
+    assert.deepEqual(b.assigned, [])
+    assert.deepEqual(liveHotkeys(), [])
+    assert.equal((await shown)?.window, a)
+})
+
+test("cycling: a placement moves on to the next window and stays open", async () => {
+    const [a, b] = threeWindows()
+    const shown = Grid.show({ cycle: true })
+    press("s")
+    press("s")
+    assert.deepEqual(a.assigned, [frameOf({ x: 1, y: 1, w: 1, h: 1 }, screen)])
+    assert.deepEqual(stub.focusLog, [b])
+    assert.equal(liveCanvases().length, 1)
+    press("escape")
+    const placed = await shown
+    assert.equal(placed?.window, a)
+    assert.deepEqual(placed?.cell, { x: 1, y: 1, w: 1, h: 1 })
+})
+
+test("cycling: a key pressed after the target closed moves on to the next window", async () => {
+    const [a, b] = threeWindows()
+    const shown = Grid.show({ cycle: true })
+    a.closed = true
+    press("q")
+    assert.deepEqual(stub.focusLog, [b])
+    assert.ok(!(await isSettled(shown)))
+    // The press only moved on; it did not start a selection on the new target.
+    assert.equal(selectedCells(canvas()), null)
+})
+
+test("cycling: a selection made on a target that closed does not carry over to the next", () => {
+    const [a, b] = threeWindows()
+    Grid.show({ cycle: true })
+    press("q")
+    a.closed = true
+    press("c")
+    assert.deepEqual(stub.focusLog, [b])
+    press("w")
+    press("w")
+    assert.deepEqual(b.assigned, [frameOf({ x: 1, y: 0, w: 1, h: 1 }, screen)])
+})
+
+test("cycling: with no live window left the overlay closes", async () => {
+    stub.ordered = [win]
+    const shown = Grid.show({ cycle: true })
+    win.closed = true
+    press("q")
+    assert.equal(await shown, null)
+    assert.deepEqual(liveHotkeys(), [])
+})
+
+test("Space restores the frame a window had when Tab made it the target", () => {
+    const east = addEast()
+    stub.ordered = []
+    const a = windowAt({ x: 0, y: 0, w: 1, h: 1 })
+    const b = windowAt({ x: 0, y: 0, w: 3, h: 3 })
+    stub.focused = a
+    Grid.show()
+    press("tab")
+    const atTab = plain(/** @type {StubRect} */ (b.frame))
+    press("right")
+    assert.deepEqual(b.assigned, [frameOf({ x: 0, y: 0, w: 3, h: 3 }, east)])
+    press("space")
+    assert.deepEqual(b.assigned.at(-1), atTab)
+    assert.deepEqual(a.assigned, [])
 })

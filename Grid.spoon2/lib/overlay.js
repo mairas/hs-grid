@@ -6,10 +6,12 @@
 
 const { CONTROL_KEYS, hintLayout, validateHints } = require("./hints.js")
 const { initialState, reduce, selectionCell } = require("./overlay-state.js")
+const { neighbour } = require("./screens.js")
 
 /** @typedef {import("./geometry.js").Cell} Cell */
 /** @typedef {import("./geometry.js").Grid} Grid */
 /** @typedef {import("./geometry.js").Rect} Rect */
+/** @typedef {import("./geometry.js").Direction} Direction */
 /** @typedef {import("./hints.js").Hint} Hint */
 /** @typedef {import("./overlay-state.js").Event} Event */
 /** @typedef {import("./overlay-state.js").Effect} Effect */
@@ -75,7 +77,6 @@ const DEFAULT_STYLE = {
  */
 
 const LEVEL = "overlay"
-// hs.hotkey key names for the controls; CONTROL_KEYS is what hints may not use.
 const ARROWS = /** @type {const} */ (["left", "right", "up", "down"])
 
 // Label sizing for the system font: line height and bold capital width, in ems.
@@ -261,11 +262,24 @@ function openOverlay(spoon, { cycle = false } = {}) {
     const style = { ...DEFAULT_STYLE, ...spoon.style }
 
     let target = first
-    /** @type {Rect | null} */
+    /** @type {HSRect | null} */
     let recordedFrame = target.frame
     let state = initialState(cycle)
     /** @type {Placement | null} */
     let last = null
+    /**
+     * The windows Tab steps through, taken at the first step, and the target's place in them.
+     * @type {HSWindow[] | null}
+     */
+    let cycleList = null
+    let cycleIndex = -1
+    /**
+     * The id of the window that had focus when cycling focused the target, until a key press
+     * finds the target focused: macOS may still report this window focused, so a key pressed with
+     * it focused is meant for the target. A click back on it in that time looks the same.
+     * @type {number | null}
+     */
+    let focusedBeforeCycle = null
     /** @type {HSHotkey[]} */
     const hotkeys = []
     /** @type {Set<string>} */
@@ -344,11 +358,55 @@ function openOverlay(spoon, { cycle = false } = {}) {
         if (placed) last = { window: target, cell: placed }
     }
 
+    /** @param {Direction} dir */
+    function moveToScreen(dir) {
+        const next = neighbour(liveScreen(target), dir)
+        const at = next && spoon.get(target)
+        if (!next || !at) return
+        const placed = spoon.set(at.cell, { window: target, screen: next })
+        if (placed) last = { window: target, cell: placed }
+    }
+
+    /**
+     * Makes the next live window in the cycle list the target.
+     * @param {1 | -1} step
+     * @returns {boolean} false when no window in the list is left to target
+     */
+    function cycleTarget(step) {
+        if (!cycleList) {
+            cycleList = hs.window.orderedWindows().filter(eligible)
+            cycleIndex = cycleList.findIndex(w => w.id === target.id)
+        }
+        const count = cycleList.length
+        // A target missing from the list counts as just before its first window.
+        const from = cycleIndex < 0 && step < 0 ? 0 : cycleIndex
+        for (let i = 1; i <= count; i++) {
+            const index = (((from + step * i) % count) + count) % count
+            const win = cycleList[index]
+            if (!eligible(win)) continue
+            cycleIndex = index
+            target = win
+            recordedFrame = win.frame
+            focusedBeforeCycle = hs.window.focusedWindow()?.id ?? null
+            win.focus()
+            return true
+        }
+        return false
+    }
+
     /** @param {Effect[]} effects */
     function run(effects) {
         for (const effect of effects) {
             switch (effect.type) {
                 case "place": place(effect.cell); break
+                case "moveToScreen": moveToScreen(effect.dir); break
+                case "restore": if (recordedFrame) target.frame = recordedFrame; break
+                case "cycle":
+                    if (!cycleTarget(effect.step)) {
+                        finish()
+                        return
+                    }
+                    break
                 case "finish": finish(); return
                 case "render": render(); break
             }
@@ -364,12 +422,19 @@ function openOverlay(spoon, { cycle = false } = {}) {
         if (!open) return
         try {
             if (!alive(target)) {
-                finish()
+                if (!state.cycling) {
+                    finish()
+                    return
+                }
+                // A selection made on the closed window would join the next window's first hint.
+                state = { ...state, selection: null }
+                run([{ type: "cycle", step: 1 }, { type: "render" }])
                 return
             }
             // The user has moved on to another window; a key meant for it must not move the target.
             const focused = hs.window.focusedWindow()
-            if (focused && focused.id !== target.id) {
+            if (focused?.id === target.id) focusedBeforeCycle = null
+            else if (focused && focused.id !== focusedBeforeCycle) {
                 finish()
                 return
             }

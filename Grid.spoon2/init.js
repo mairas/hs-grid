@@ -135,7 +135,10 @@ const Grid = module.exports = {
  * @returns {Promise<Placement | null>} Resolves when the overlay closes, with the window and
  *   cells it last placed, or `null` if it placed none. It closes on Escape, `hide()`, a display or
  *   Space change, another app becoming active, or a key pressed while another window has focus,
- *   which then does nothing else. Resolves `null` straight away when there's no focused standard
+ *   which then does nothing else. After Tab, or a placement that moves on, the window focused
+ *   before does not count until a key press finds the new window focused, since macOS may not
+ *   have moved the focus yet: a key pressed with it focused, even after a click back on it, acts
+ *   on the new window. Resolves `null` straight away when there's no focused standard
  *   window, or it's fullscreen. Rejects, and never throws, when `hints` is invalid, one of the
  *   overlay's control keys can't be bound as a hotkey, none of the hint keys can, or opening it
  *   fails otherwise, say because a `screens` rule's `match` function throws. A hint key that can't
