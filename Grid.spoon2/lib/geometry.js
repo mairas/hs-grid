@@ -7,6 +7,7 @@
 /** @typedef {{cols: number, rows: number}} Grid */
 /** @typedef {"left" | "right" | "up" | "down"} Direction */
 /** @typedef {"wider" | "thinner" | "taller" | "shorter"} Resize */
+/** @typedef {{top?: number, left?: number, bottom?: number, right?: number}} Insets */
 
 /**
  * @param {number} value
@@ -149,4 +150,47 @@ function resizeCell(cell, resize, grid) {
     }
 }
 
-module.exports = { cellToFrame, frameToCell, pushCell, cellOnNeighbour, resizeCell }
+/**
+ * The smallest cell that covers both cells.
+ * @param {Cell} a
+ * @param {Cell} b
+ * @returns {Cell}
+ */
+function unionCell(a, b) {
+    const x = Math.min(a.x, b.x)
+    const y = Math.min(a.y, b.y)
+    return {
+        x,
+        y,
+        w: Math.max(a.x + a.w, b.x + b.w) - x,
+        h: Math.max(a.y + a.h, b.y + b.h) - y,
+    }
+}
+
+/**
+ * The rect shrunk by the insets on each side.
+ * @param {Rect} rect
+ * @param {Insets | undefined} insets
+ * @returns {Rect}
+ */
+function insetRect(rect, insets) {
+    const top = insets?.top ?? 0
+    const left = insets?.left ?? 0
+    return {
+        x: rect.x + left,
+        y: rect.y + top,
+        w: rect.w - left - (insets?.right ?? 0),
+        h: rect.h - top - (insets?.bottom ?? 0),
+    }
+}
+
+module.exports = {
+    clampCell,
+    cellToFrame,
+    frameToCell,
+    pushCell,
+    cellOnNeighbour,
+    resizeCell,
+    unionCell,
+    insetRect,
+}

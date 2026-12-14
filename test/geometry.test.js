@@ -7,6 +7,9 @@ const {
     pushCell,
     cellOnNeighbour,
     resizeCell,
+    clampCell,
+    unionCell,
+    insetRect,
 } = require("../Grid.spoon2/lib/geometry.js")
 
 const grid = { cols: 6, rows: 4 }
@@ -106,4 +109,24 @@ test("resizeCell: thinner and shorter stop at one cell", () => {
     assert.deepEqual(resizeCell({ x: 1, y: 1, w: 1, h: 2 }, "thinner", grid), { x: 1, y: 1, w: 1, h: 2 })
     assert.deepEqual(resizeCell({ x: 1, y: 1, w: 2, h: 2 }, "shorter", grid), { x: 1, y: 1, w: 2, h: 1 })
     assert.deepEqual(resizeCell({ x: 1, y: 1, w: 2, h: 1 }, "shorter", grid), { x: 1, y: 1, w: 2, h: 1 })
+})
+
+test("clampCell: keeps a cell inside the grid with at least 1x1", () => {
+    assert.deepEqual(clampCell({ x: 5, y: 3, w: 4, h: 4 }, grid), { x: 5, y: 3, w: 1, h: 1 })
+    assert.deepEqual(clampCell({ x: -1, y: -1, w: 0, h: 0 }, grid), { x: 0, y: 0, w: 1, h: 1 })
+})
+
+test("unionCell: the smallest cell covering both, whatever the order", () => {
+    const a = { x: 0, y: 0, w: 1, h: 1 }
+    const b = { x: 2, y: 1, w: 1, h: 1 }
+    assert.deepEqual(unionCell(a, b), { x: 0, y: 0, w: 3, h: 2 })
+    assert.deepEqual(unionCell(b, a), { x: 0, y: 0, w: 3, h: 2 })
+    assert.deepEqual(unionCell(a, a), a)
+    assert.deepEqual(unionCell({ x: 1, y: 0, w: 2, h: 3 }, { x: 0, y: 1, w: 1, h: 1 }), { x: 0, y: 0, w: 3, h: 3 })
+})
+
+test("insetRect: shrinks by each given side, missing sides are 0", () => {
+    assert.deepEqual(insetRect(screen, { top: 20, left: 10 }), { x: 10, y: 45, w: 1190, h: 780 })
+    assert.deepEqual(insetRect(screen, { right: 5, bottom: 15 }), { x: 0, y: 25, w: 1195, h: 785 })
+    assert.deepEqual(insetRect(screen, undefined), screen)
 })
